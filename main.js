@@ -1,5 +1,5 @@
-import { Hono } from 'jsr:@hono/hono';
-import { cors } from 'jsr:@hono/hono/cors';
+import { Hono } from 'hono';
+import { cors } from 'hono/cors';
 import userAgents from './user-agents.json' with { type: 'json' };
 import languages from './languages.json' with { type: 'json' };
 
@@ -194,4 +194,4 @@ async function translateText(c, sourceLanguage, targetLanguage, text) {
 
 app.notFound((c) => c.json({ error: 'Not found' }, 404));
 
-Deno.serve(app.fetch);
+export default app;

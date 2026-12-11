@@ -1,6 +1,6 @@
 # TransLang API
 
-A simple translation API that acts as a proxy for Google Translate, built with [Deno](https://deno.land/) and [Hono](https://hono.dev/).
+A simple translation API that acts as a proxy for Google Translate, built with [Cloudflare Workers](https://workers.cloudflare.com/) and [Hono](https://hono.dev/).
 
 ## Features
 
@@ -9,25 +9,28 @@ A simple translation API that acts as a proxy for Google Translate, built with [
 
 ## Installation
 
-1. Make sure you have [Deno](https://deno.land/) installed on your system.
+1. Make sure you have [Node.js](https://nodejs.org/) installed.
 2. Clone this repository.
+3. Install dependencies with `npm install`.
 
 ## Usage
 
 ### Start the server
 
 ```bash
-# Development mode (with auto-reload)
-deno task dev
+# Development mode
+npm run dev
 
-# Debug mode
-deno task debug
+# Build the Worker
+npm run build
 
-# Production mode
-deno task start
+# Deploy to Cloudflare
+npm run deploy
 ```
 
-The server will run on `http://localhost:8000` by default.
+The server will run on `http://localhost:8787` by default. The Worker is
+configured in `cloudflare.config.ts`. Deploying requires a Cloudflare account
+(`npx cf auth login`).
 
 ## API Endpoints
 
@@ -100,11 +103,22 @@ Translations may be cached for one week via `Cache-Control` header to improve pe
 
 ### Available Tasks
 
-- `deno task dev`: Run the server in development mode with auto-reload
-- `deno task debug`: Run the server in debug mode
-- `deno task start`: Run the server in production mode
-- `deno task fetch-languages`: Update the languages.json file from Google Translate
-- `deno task count-languages`: Count the number of supported languages
+- `npm run dev`: Run the Worker locally with `cf dev`
+- `npm run build`: Build the Worker with `cf build`
+- `npm run deploy`: Deploy the Worker with `cf deploy`
+- `npm run deploy:dry-run`: Validate a deployment without uploading
+- `npm test`: Run the Vitest test suite
+- `npm run fetch-languages`: Update the languages.json file from Google Translate
+- `npm run count-languages`: Count the number of supported languages
+
+### Tests
+
+Tests use Vitest and Hono's built-in `app.request()` helper. Outbound Google
+Translate requests are mocked, so the suite needs no network access.
+
+```bash
+npm test
+```
 
 ## Privacy
 

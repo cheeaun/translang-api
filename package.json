@@ -1,0 +1,24 @@
+{
+  "name": "translang-api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "cf dev",
+    "build": "cf build",
+    "deploy": "cf deploy",
+    "deploy:dry-run": "cf deploy --dry-run",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "fetch-languages": "curl -s 'https://translate.google.com/translate_a/l?client=webapp' > languages.json",
+    "count-languages": "jq '.sl | length' languages.json && jq '.tl | length' languages.json"
+  },
+  "dependencies": {
+    "hono": "^4.10.0"
+  },
+  "devDependencies": {
+    "cf": "^1.1.0",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.173.1"
+  }
+}
