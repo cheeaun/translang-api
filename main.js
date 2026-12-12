@@ -12,6 +12,27 @@ function getRandomUserAgent() {
   return userAgents[Math.floor(Math.random() * userAgents.length)];
 }
 
+const TRANSLATE_CLIENTS = ['dict-chrome-ex', 'gtx', 'at'];
+
+function getBrowserHeaders(client, userAgent) {
+  const isExtension = client === 'dict-chrome-ex';
+  const headers = {
+    'User-Agent': userAgent,
+    'Accept': '*/*',
+    'Accept-Language': 'en-US,en;q=0.9',
+    'Origin': isExtension
+      ? 'chrome-extension://mgijmajocgfcbeboacabfgobmjgjcoja'
+      : 'https://translate.google.com',
+    'Sec-Fetch-Dest': 'empty',
+    'Sec-Fetch-Mode': 'cors',
+    'Sec-Fetch-Site': isExtension ? 'cross-site' : 'same-site',
+  };
+  if (!isExtension) {
+    headers.Referer = 'https://translate.google.com/';
+  }
+  return headers;
+}
+
 // Parse the Google Translate API response
 function parseTranslateResponse(data) {
   try {
@@ -128,7 +149,6 @@ async function translateText(c, sourceLanguage, targetLanguage, text) {
 
   // Construct the Google Translate API URL
   const apiUrl = new URL('https://translate.googleapis.com/translate_a/single');
-  apiUrl.searchParams.append('client', 'gtx');
   apiUrl.searchParams.append('sl', sourceLanguage);
   apiUrl.searchParams.append('tl', targetLanguage);
   apiUrl.searchParams.append('dt', 't'); // Translation
@@ -136,17 +156,17 @@ async function translateText(c, sourceLanguage, targetLanguage, text) {
   apiUrl.searchParams.append('dt', 'ld'); // Language detection
   apiUrl.searchParams.append('q', text);
 
-  // Make the request to Google Translate API with UA rotation
+  // Make the request to Google Translate API with UA and client rotation
   let response;
   let retryCount = 0;
-  const maxRetries = 3;
+  const maxRetries = TRANSLATE_CLIENTS.length;
 
   while (retryCount < maxRetries) {
+    const client = TRANSLATE_CLIENTS[retryCount];
+    apiUrl.searchParams.set('client', client);
+
     response = await fetch(apiUrl.toString(), {
-      headers: {
-        'User-Agent': getRandomUserAgent(),
-        'Accept': 'application/json',
-      },
+      headers: getBrowserHeaders(client, getRandomUserAgent()),
     });
 
     if (response.ok || response.status !== 429) {

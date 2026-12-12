@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import app from './main.js';
 import languages from './languages.json' with { type: 'json' };
+import userAgents from './user-agents.json' with { type: 'json' };
 
 const GOOGLE_TRANSLATE_URL =
   'https://translate.googleapis.com/translate_a/single';
@@ -139,13 +140,21 @@ describe('GET /api/v1/translate', () => {
     expect(`${requestUrl.origin}${requestUrl.pathname}`).toBe(
       GOOGLE_TRANSLATE_URL,
     );
-    expect(requestUrl.searchParams.get('client')).toBe('gtx');
+    expect(requestUrl.searchParams.get('client')).toBe('dict-chrome-ex');
     expect(requestUrl.searchParams.get('sl')).toBe('en');
     expect(requestUrl.searchParams.get('tl')).toBe('fr');
     expect(requestUrl.searchParams.get('q')).toBe('Hello');
     expect(requestUrl.searchParams.getAll('dt')).toEqual(['t', 'rm', 'ld']);
-    expect(init.headers.Accept).toBe('application/json');
-    expect(init.headers['User-Agent']).toBeTruthy();
+    expect(init.headers.Accept).toBe('*/*');
+    expect(init.headers['Accept-Language']).toBe('en-US,en;q=0.9');
+    expect(init.headers.Origin).toBe(
+      'chrome-extension://mgijmajocgfcbeboacabfgobmjgjcoja',
+    );
+    expect(init.headers.Referer).toBeUndefined();
+    expect(init.headers['Sec-Fetch-Dest']).toBe('empty');
+    expect(init.headers['Sec-Fetch-Mode']).toBe('cors');
+    expect(init.headers['Sec-Fetch-Site']).toBe('cross-site');
+    expect(userAgents).toContain(init.headers['User-Agent']);
   });
 
   it('defaults to auto-detect and English', async () => {
@@ -232,6 +241,14 @@ describe('GET /api/v1/translate', () => {
 
     expect(response.status).toBe(200);
     expect(fetchMock).toHaveBeenCalledTimes(3);
+    const clients = fetchMock.mock.calls.map(([url]) =>
+      new URL(url).searchParams.get('client'),
+    );
+    expect(clients).toEqual(['dict-chrome-ex', 'gtx', 'at']);
+    const [, secondInit] = fetchMock.mock.calls[1];
+    expect(secondInit.headers.Origin).toBe('https://translate.google.com');
+    expect(secondInit.headers.Referer).toBe('https://translate.google.com/');
+    expect(secondInit.headers['Sec-Fetch-Site']).toBe('same-site');
     expect(await response.json()).toMatchObject({
       translated_text: 'Bonjour',
     });
@@ -251,6 +268,10 @@ describe('GET /api/v1/translate', () => {
 
     expect(response.status).toBe(429);
     expect(fetchMock).toHaveBeenCalledTimes(3);
+    const clients = fetchMock.mock.calls.map(([url]) =>
+      new URL(url).searchParams.get('client'),
+    );
+    expect(clients).toEqual(['dict-chrome-ex', 'gtx', 'at']);
     expect(await response.json()).toEqual({
       error: 'Translation API error: 429',
     });
