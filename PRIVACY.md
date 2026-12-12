@@ -13,7 +13,7 @@ When you use the translation API, the service receives:
 
 - This data is sent directly to Google Translate to get the translation.
 - The service does **not** store your text or any personal information permanently.
-- Results aren't stored by the service. Browsers/caches might keep them for 1 week (`Cache-Control` header) for performance reasons.
+- Results aren't stored by the service. Browser and edge/CDN caches might keep them for up to 1 week (`Cache-Control` header) for performance reasons.
 
 ## Google Translate
 

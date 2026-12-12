@@ -1,6 +1,6 @@
 # TransLang API
 
-A simple translation API that acts as a proxy for Google Translate, built with [Cloudflare Workers](https://workers.cloudflare.com/) and [Hono](https://hono.dev/).
+A simple translation API that acts as a proxy for Google Translate, built with [Hono](https://hono.dev/).
 
 ## Features
 
@@ -21,15 +21,16 @@ A simple translation API that acts as a proxy for Google Translate, built with [
 # Development mode
 npm run dev
 
-# Build the Worker
+# Build for deployment
 npm run build
 
 # Deploy to Cloudflare
 npm run deploy
 ```
 
-The server will run on `http://localhost:8787` by default. The Worker is
-configured in `cloudflare.config.ts`. Deploying requires a Cloudflare account
+The server will run on `http://localhost:8787` by default. The current
+deployment targets Cloudflare Workers and is configured in
+`cloudflare.config.ts`; deploying requires a Cloudflare account
 (`npx cf auth login`).
 
 ## API Endpoints
@@ -97,15 +98,16 @@ Returns a JSON object with all supported source (`sl`) and target (`tl`) languag
 
 ## Cache
 
-Translations may be cached for one week via `Cache-Control` header to improve performance and reduce API calls.
+Successful translations are cached for one week (`Cache-Control: public, max-age=604800`)
+and the language list for one day. Errors and `POST` responses are not cached.
 
 ## Development
 
 ### Available Tasks
 
-- `npm run dev`: Run the Worker locally with `cf dev`
-- `npm run build`: Build the Worker with `cf build`
-- `npm run deploy`: Deploy the Worker with `cf deploy`
+- `npm run dev`: Run the app locally
+- `npm run build`: Build for deployment
+- `npm run deploy`: Deploy
 - `npm run deploy:dry-run`: Validate a deployment without uploading
 - `npm test`: Run the Vitest test suite
 - `npm run fetch-languages`: Update the languages.json file from Google Translate

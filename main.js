@@ -115,7 +115,10 @@ app.get('/api/v1/translate', async (c) => {
   return await translateText(c, sourceLanguage, targetLanguage, text);
 });
 
-app.get('/api/v1/languages', (c) => c.json(languages));
+app.get('/api/v1/languages', (c) => {
+  c.header('Cache-Control', 'public, max-age=86400');
+  return c.json(languages);
+});
 
 app.post('/api/v1/translate', async (c) => {
   let sourceLanguage = DEFAULT_SL;

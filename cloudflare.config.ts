@@ -7,5 +7,9 @@ export default defineConfig({
     entrypoint: 'main.js',
     domains: ['translang.phanpy.social'],
     workersDev: true,
+    cache: {
+      enabled: true,
+      crossVersionCache: true,
+    },
   },
 });

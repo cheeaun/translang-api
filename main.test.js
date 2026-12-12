@@ -100,6 +100,7 @@ describe('GET /api/v1/languages', () => {
   it('returns the supported languages', async () => {
     const response = await app.request('/api/v1/languages');
     expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('public, max-age=86400');
     expect(response.headers.get('vary')).toBe('Accept-Encoding');
     expect(await response.json()).toEqual(languages);
   });
