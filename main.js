@@ -79,6 +79,13 @@ app.use(
   }),
 );
 
+app.use('*', async (c, next) => {
+  await next();
+  if (c.req.method !== 'HEAD' && c.res.status === 200) {
+    c.header('Vary', 'Accept-Encoding');
+  }
+});
+
 app.get('/', (c) => {
   const routes = app.routes.reduce((acc, route) => {
     if (route.path.startsWith('/api')) {
@@ -90,8 +97,9 @@ app.get('/', (c) => {
 });
 
 app.get('/favicon.ico', (c) => {
-  c.status(204);
-  return c.body(null);
+  return c.body(null, 204, {
+    'Content-Type': 'text/plain;charset=UTF-8',
+  });
 });
 
 app.get('/api/v1/translate', async (c) => {

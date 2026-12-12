@@ -43,6 +43,7 @@ describe('GET /', () => {
   it('lists the API routes', async () => {
     const response = await app.request('/');
     expect(response.status).toBe(200);
+    expect(response.headers.get('vary')).toBe('Accept-Encoding');
 
     const { routes } = await response.json();
     expect(routes).toEqual(
@@ -57,12 +58,23 @@ describe('GET /', () => {
   it('returns an empty favicon', async () => {
     const response = await app.request('/favicon.ico');
     expect(response.status).toBe(204);
+    expect(response.headers.get('content-type')).toBe(
+      'text/plain;charset=UTF-8',
+    );
+    expect(response.headers.get('vary')).toBeNull();
     expect(await response.text()).toBe('');
+  });
+
+  it('does not add Vary to HEAD responses', async () => {
+    const response = await app.request('/', { method: 'HEAD' });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('vary')).toBeNull();
   });
 
   it('returns a JSON 404 for unknown routes', async () => {
     const response = await app.request('/nope');
     expect(response.status).toBe(404);
+    expect(response.headers.get('vary')).toBeNull();
     expect(await response.json()).toEqual({ error: 'Not found' });
   });
 
@@ -72,11 +84,15 @@ describe('GET /', () => {
       headers: {
         Origin: 'https://example.com',
         'Access-Control-Request-Method': 'GET',
+        'Access-Control-Request-Headers': 'Content-Type',
       },
     });
 
     expect(response.status).toBe(204);
     expect(response.headers.get('access-control-allow-origin')).toBe('*');
+    expect(response.headers.get('vary')).toBe(
+      'Access-Control-Request-Headers',
+    );
   });
 });
 
@@ -84,6 +100,7 @@ describe('GET /api/v1/languages', () => {
   it('returns the supported languages', async () => {
     const response = await app.request('/api/v1/languages');
     expect(response.status).toBe(200);
+    expect(response.headers.get('vary')).toBe('Accept-Encoding');
     expect(await response.json()).toEqual(languages);
   });
 });
@@ -92,6 +109,7 @@ describe('GET /api/v1/translate', () => {
   it('requires text', async () => {
     const response = await app.request('/api/v1/translate?sl=en&tl=fr');
     expect(response.status).toBe(400);
+    expect(response.headers.get('vary')).toBeNull();
     expect(await response.json()).toEqual({
       error: 'Text parameter is required',
     });
@@ -128,6 +146,7 @@ describe('GET /api/v1/translate', () => {
     expect(response.headers.get('cache-control')).toBe(
       'public, max-age=604800',
     );
+    expect(response.headers.get('vary')).toBe('Accept-Encoding');
     expect(await response.json()).toEqual({
       detected_language: 'en',
       translated_text: 'Bonjour',

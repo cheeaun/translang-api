@@ -14,7 +14,7 @@
     "count-languages": "jq '.sl | length' languages.json && jq '.tl | length' languages.json"
   },
   "dependencies": {
-    "hono": "^4.10.0"
+    "hono": "^5.0.1"
   },
   "devDependencies": {
     "cf": "^1.1.0",
