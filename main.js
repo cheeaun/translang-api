@@ -12,7 +12,24 @@ function getRandomUserAgent() {
   return userAgents[Math.floor(Math.random() * userAgents.length)];
 }
 
-const TRANSLATE_CLIENTS = ['dict-chrome-ex', 'gtx', 'at'];
+const LEGACY_TRANSLATE_URL = 'https://translate.google.com/translate_a/single';
+const WEB_TRANSLATE_URL = 'https://translate-pa.googleapis.com/v1/translateHtml';
+const CLIENTS5_TRANSLATE_URL = 'https://clients5.google.com/translate_a/t';
+// Public key embedded in Google Translate's own web frontend.
+const WEB_TRANSLATE_API_KEY = 'AIzaSyATBXajvzQLTDHEQbcpq0Ihe0vWDHmO520';
+const WEB_TRANSLATE_CLIENT_ID = 'wt_lib';
+
+const RATE_LIMIT_COOLDOWN_MS = 60_000;
+const MAX_RATE_LIMIT_COOLDOWN_MS = 5 * 60_000;
+
+const HTML_ENTITIES = {
+  amp: '&',
+  apos: "'",
+  gt: '>',
+  lt: '<',
+  nbsp: ' ',
+  quot: '"',
+};
 
 function getBrowserHeaders(client, userAgent) {
   const isExtension = client === 'dict-chrome-ex';
@@ -52,10 +69,19 @@ function parseTranslateResponse(data) {
     // Extract detected language from the second-to-last array
     const detectedLanguage = data[2] || null;
 
-    // Extract pronunciation if available (usually in data[0][1])
+    // Extract pronunciation/romanization if available. Google puts it in a
+    // follow-up segment at index 2 or 3 depending on the language pair.
     let pronunciation = null;
-    if (data[0] && data[0][1]) {
-      pronunciation = data[0][1][3];
+    for (const segment of translationSegments) {
+      if (!Array.isArray(segment) || segment[0] != null) continue;
+      if (typeof segment[2] === 'string') {
+        pronunciation = segment[2];
+        break;
+      }
+      if (typeof segment[3] === 'string') {
+        pronunciation = segment[3];
+        break;
+      }
     }
 
     return {
@@ -69,6 +95,227 @@ function parseTranslateResponse(data) {
       error: 'Failed to parse translation response',
     };
   }
+}
+
+function parseTranslateHtmlResponse(data, sourceLanguage) {
+  try {
+    const translationChunks = Array.isArray(data?.[0]) ? data[0] : [];
+    const translatedText = translationChunks
+      .filter((chunk) => typeof chunk === 'string')
+      .join('');
+    const detectedLanguage =
+      (Array.isArray(data?.[1]) && data[1][0]) ||
+      (sourceLanguage !== 'auto' ? sourceLanguage : null);
+
+    return {
+      detected_language: detectedLanguage,
+      translated_text: decodeTranslateHtml(translatedText),
+      pronunciation: null,
+    };
+  } catch (error) {
+    console.error('Error parsing web translation response:', error);
+    return {
+      error: 'Failed to parse translation response',
+    };
+  }
+}
+
+function parseClients5Response(data, sourceLanguage) {
+  try {
+    let translatedText = '';
+    let detectedLanguage = null;
+
+    if (Array.isArray(data)) {
+      if (typeof data[0] === 'string') {
+        translatedText = data.join('');
+      } else if (Array.isArray(data[0])) {
+        translatedText = data
+          .map((item) => (Array.isArray(item) ? item[0] || '' : ''))
+          .join('');
+        detectedLanguage = data[0][1] || null;
+      }
+    }
+
+    if (!detectedLanguage && sourceLanguage !== 'auto') {
+      detectedLanguage = sourceLanguage;
+    }
+
+    return {
+      detected_language: detectedLanguage,
+      translated_text: translatedText,
+      pronunciation: null,
+    };
+  } catch (error) {
+    console.error('Error parsing clients5 translation response:', error);
+    return {
+      error: 'Failed to parse translation response',
+    };
+  }
+}
+
+function encodeForTranslateHtml(text) {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/\r\n|\r|\n/g, '<br>');
+}
+
+function decodeTranslateHtml(html) {
+  return html
+    // Google inserts a space after <br> tags it emits; drop that formatting
+    // space so newlines round-trip without gaining a leading space.
+    .replace(/<br\s*\/?>[ \t]?/gi, '\n')
+    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, entity) => {
+      const lowerEntity = entity.toLowerCase();
+      if (lowerEntity.startsWith('#x')) {
+        const codePoint = parseInt(lowerEntity.slice(2), 16);
+        return Number.isFinite(codePoint) && codePoint <= 0x10ffff
+          ? String.fromCodePoint(codePoint)
+          : match;
+      }
+      if (lowerEntity.startsWith('#')) {
+        const codePoint = parseInt(lowerEntity.slice(1), 10);
+        return Number.isFinite(codePoint) && codePoint <= 0x10ffff
+          ? String.fromCodePoint(codePoint)
+          : match;
+      }
+      return HTML_ENTITIES[lowerEntity] ?? match;
+    });
+}
+
+const TRANSLATE_PROVIDERS = [
+  {
+    name: 'legacy',
+    buildRequest({ text, sourceLanguage, targetLanguage }) {
+      const apiUrl = new URL(LEGACY_TRANSLATE_URL);
+      apiUrl.searchParams.append('sl', sourceLanguage);
+      apiUrl.searchParams.append('tl', targetLanguage);
+      apiUrl.searchParams.append('dt', 't');
+      apiUrl.searchParams.append('dt', 'rm');
+      apiUrl.searchParams.append('dt', 'ld');
+      apiUrl.searchParams.append('q', text);
+      apiUrl.searchParams.append('client', 'dict-chrome-ex');
+      return {
+        url: apiUrl.toString(),
+        init: {
+          headers: getBrowserHeaders('dict-chrome-ex', getRandomUserAgent()),
+        },
+      };
+    },
+    async parseResponse(response) {
+      const data = await response.json();
+      return parseTranslateResponse(data);
+    },
+  },
+  {
+    name: 'web',
+    buildRequest({ text, sourceLanguage, targetLanguage }) {
+      const payload = [
+        [[encodeForTranslateHtml(text)], sourceLanguage, targetLanguage],
+        WEB_TRANSLATE_CLIENT_ID,
+      ];
+      return {
+        url: WEB_TRANSLATE_URL,
+        init: {
+          method: 'POST',
+          headers: {
+            ...getBrowserHeaders('gtx', getRandomUserAgent()),
+            'Content-Type': 'application/json+protobuf',
+            'X-Goog-Api-Key': WEB_TRANSLATE_API_KEY,
+          },
+          body: JSON.stringify(payload),
+        },
+      };
+    },
+    async parseResponse(response, { sourceLanguage }) {
+      const data = await response.json();
+      return parseTranslateHtmlResponse(data, sourceLanguage);
+    },
+  },
+  {
+    name: 'clients5',
+    buildRequest({ text, sourceLanguage, targetLanguage }) {
+      const apiUrl = new URL(CLIENTS5_TRANSLATE_URL);
+      apiUrl.searchParams.append('client', 'dict-chrome-ex');
+      apiUrl.searchParams.append('sl', sourceLanguage);
+      apiUrl.searchParams.append('tl', targetLanguage);
+      apiUrl.searchParams.append('q', text);
+      return {
+        url: apiUrl.toString(),
+        init: {
+          headers: getBrowserHeaders('dict-chrome-ex', getRandomUserAgent()),
+        },
+      };
+    },
+    async parseResponse(response, { sourceLanguage }) {
+      const data = await response.json();
+      return parseClients5Response(data, sourceLanguage);
+    },
+  },
+];
+
+function createTranslateState() {
+  return {
+    preferredProviderIndex: 0,
+    providerCooldowns: new Map(),
+  };
+}
+
+let translateState = createTranslateState();
+
+// Exposed for tests to isolate provider cooldown/preference state.
+app.resetTranslateState = () => {
+  translateState = createTranslateState();
+};
+
+function getRetryAfterMs(response) {
+  const retryAfter = response.headers.get('Retry-After');
+  if (!retryAfter) {
+    return RATE_LIMIT_COOLDOWN_MS;
+  }
+
+  const seconds = Number(retryAfter);
+  let cooldownMs = Number.isFinite(seconds)
+    ? seconds * 1000
+    : Date.parse(retryAfter) - Date.now();
+
+  if (!Number.isFinite(cooldownMs) || cooldownMs <= 0) {
+    cooldownMs = RATE_LIMIT_COOLDOWN_MS;
+  }
+
+  return Math.min(cooldownMs, MAX_RATE_LIMIT_COOLDOWN_MS);
+}
+
+function getProviderOrder(now) {
+  const providerOrder = [];
+  const providerCount = TRANSLATE_PROVIDERS.length;
+
+  for (let offset = 0; offset < providerCount; offset++) {
+    const index =
+      (translateState.preferredProviderIndex + offset) % providerCount;
+    const provider = TRANSLATE_PROVIDERS[index];
+    const cooldownUntil =
+      translateState.providerCooldowns.get(provider.name) || 0;
+    if (cooldownUntil <= now) {
+      providerOrder.push(index);
+    }
+  }
+
+  return providerOrder;
+}
+
+function getNextRetryAfterSeconds() {
+  const now = Date.now();
+  const activeCooldowns = Array.from(
+    translateState.providerCooldowns.values(),
+  ).filter((cooldownUntil) => cooldownUntil > now);
+
+  if (activeCooldowns.length === 0) {
+    return 1;
+  }
+
+  return Math.max(1, Math.ceil((Math.min(...activeCooldowns) - now) / 1000));
 }
 
 app.use(
@@ -158,69 +405,102 @@ async function translateText(c, sourceLanguage, targetLanguage, text) {
     return c.json({ error: `Invalid target language: ${targetLanguage}` }, 400);
   }
 
-  // Construct the Google Translate API URL
-  const apiUrl = new URL('https://translate.googleapis.com/translate_a/single');
-  apiUrl.searchParams.append('sl', sourceLanguage);
-  apiUrl.searchParams.append('tl', targetLanguage);
-  apiUrl.searchParams.append('dt', 't'); // Translation
-  apiUrl.searchParams.append('dt', 'rm'); // Romanization
-  apiUrl.searchParams.append('dt', 'ld'); // Language detection
-  apiUrl.searchParams.append('q', text);
+  const context = { text, sourceLanguage, targetLanguage };
+  const providerOrder = getProviderOrder(Date.now());
 
-  // Make the request to Google Translate API with UA and client rotation
-  let response;
-  let retryCount = 0;
-  const maxRetries = TRANSLATE_CLIENTS.length;
+  // Every provider is currently cooling down after a 429. Fail fast instead of
+  // sending another request to Google and extending the rate limit.
+  if (providerOrder.length === 0) {
+    c.header('Retry-After', String(getNextRetryAfterSeconds()));
+    return c.json({ error: 'Translation API error: 429' }, 429);
+  }
 
-  while (retryCount < maxRetries) {
-    const client = TRANSLATE_CLIENTS[retryCount];
-    apiUrl.searchParams.set('client', client);
+  let hadRateLimit = false;
+  let lastErrorStatus = null;
+  let lastResult = null;
 
-    response = await fetch(apiUrl.toString(), {
-      headers: getBrowserHeaders(client, getRandomUserAgent()),
-    });
+  for (const index of providerOrder) {
+    const provider = TRANSLATE_PROVIDERS[index];
+    const { url, init } = provider.buildRequest(context);
 
-    if (response.ok || response.status !== 429) {
-      break;
+    let response;
+    try {
+      response = await fetch(url, init);
+    } catch (error) {
+      console.error(
+        `Google Translate request failed (${provider.name}):`,
+        error,
+      );
+      continue;
     }
 
-    // If response is not ok, wait for a moment before retrying
-    console.log(`Retrying (${retryCount + 1}/${maxRetries})...`);
-    retryCount++;
-    await new Promise((resolve) => setTimeout(resolve, 1000 * retryCount)); // Exponential backoff
-  }
-
-  if (!response.ok) {
-    console.error(
-      `Google Translate API error: ${response.status} ${response.statusText}`,
-    );
-    return c.json(
-      { error: `Translation API error: ${response.status}` },
-      response.status,
-    );
-  }
-
-  const data = await response.json();
-  const result = parseTranslateResponse(data);
-
-  if (!result.translated_text) {
-    return c.json(
-      { error: result?.error || 'Translation failed' },
-      500,
-    );
-  } else if (result.translated_text?.trim() === text.trim()) {
-    return c.json(
-      {
-        ...result,
-        error: 'Translation is the same as input text',
+    if (response.ok) {
+      let result;
+      try {
+        result = await provider.parseResponse(response, context);
+      } catch (error) {
+        console.error(
+          `Error parsing translation response (${provider.name}):`,
+          error,
+        );
+        continue;
       }
+
+      if (!result.translated_text) {
+        lastResult = result;
+        continue;
+      }
+
+      // Remember the endpoint that actually works so subsequent requests skip
+      // the rate-limited one instead of retrying it on every request.
+      translateState.preferredProviderIndex = index;
+      translateState.providerCooldowns.delete(provider.name);
+
+      if (result.translated_text.trim() === text.trim()) {
+        return c.json({
+          ...result,
+          error: 'Translation is the same as input text',
+        });
+      }
+
+      // Cache for a week
+      c.header('Cache-Control', 'public, max-age=604800');
+
+      return c.json(result);
+    }
+
+    if (response.status === 429) {
+      hadRateLimit = true;
+      const cooldownMs = getRetryAfterMs(response);
+      translateState.providerCooldowns.set(
+        provider.name,
+        Date.now() + cooldownMs,
+      );
+      continue;
+    }
+
+    lastErrorStatus = response.status;
+  }
+
+  if (hadRateLimit) {
+    c.header('Retry-After', String(getNextRetryAfterSeconds()));
+    return c.json({ error: 'Translation API error: 429' }, 429);
+  }
+
+  if (lastResult) {
+    return c.json({ error: lastResult.error || 'Translation failed' }, 500);
+  }
+
+  if (lastErrorStatus) {
+    console.error(`Google Translate API error: ${lastErrorStatus}`);
+    return c.json(
+      { error: `Translation API error: ${lastErrorStatus}` },
+      lastErrorStatus,
     );
   }
 
-  // Cache for a week
-  c.header('Cache-Control', 'public, max-age=604800');
-
-  return c.json(result);
+  console.error('Google Translate API error: all providers failed');
+  return c.json({ error: 'Translation failed' }, 500);
 }
 
 app.notFound((c) => c.json({ error: 'Not found' }, 404));
